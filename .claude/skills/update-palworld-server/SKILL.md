@@ -61,7 +61,7 @@ reports the server already current. When the ids match but the user is certain
 something changed, explain that split rather than re-running the update.
 
 The manager does not auto-start the game after a restart. Tell the user to start
-it from the web UI (https://palworldorsomething.duckdns.org) when they're ready.
+it from the web UI (https://palworld.callumsstuff.duckdns.org) when they're ready.
 
 ## When it fails
 
