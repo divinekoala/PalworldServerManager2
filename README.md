@@ -68,6 +68,7 @@ at `palworld-manager:8080`, or run the bundled Caddy with
 | State machine (OFF → STARTING → ON → STOPPING), spawn, graceful stop, auto-shutdown poller | `src/serverManager.js` |
 | Palworld REST API client | `src/palApi.js` |
 | HTTP API, SSE stream, login/session | `src/httpServer.js` |
+| Cross-site check (a POST, PUT or DELETE to `/api` from another origin gets 403) and the `__Host-psm_session` cookie over HTTPS | `src/httpServer.js` |
 | Password hashing (scrypt) + signed session cookies | `src/auth.js` |
 | `PalWorldSettings.ini` parser/writer (round-trip safe, atomic, `.bak`) | `src/palSettings.js` |
 | Whitelist of UI-editable game settings (types, ranges, defaults) | `src/settingsCatalog.js` |

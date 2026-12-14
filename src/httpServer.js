@@ -18,7 +18,28 @@ import { loadOverrides, saveOverrides, applyOverrides } from './managerSettings.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const SESSION_COOKIE = 'psm_session';
+// Over HTTPS the cookie has the __Host- prefix: Secure, path /, no Domain, so a
+// sibling site under the same parent name cannot set or overwrite it. Browsers
+// refuse a __Host- cookie without Secure, so plain-HTTP development keeps the
+// old name.
+export const SESSION_COOKIE = 'psm_session';
+export const SECURE_SESSION_COOKIE = '__Host-psm_session';
+
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/**
+ * A state-changing request from another site. Under one DuckDNS name the other
+ * sites count as same-site, so SameSite=Lax no longer keeps them out. The
+ * request must come from this site's own origin: `Origin` when the browser
+ * sends it, else `Sec-Fetch-Site`. With neither it is not from a browser, and
+ * another site cannot make a browser send the cookie without them.
+ */
+export function crossSiteRequest(method, ownOrigin, origin, secFetchSite) {
+  if (!UNSAFE_METHODS.has(String(method).toUpperCase())) return false;
+  if (origin !== undefined) return origin.toLowerCase() !== ownOrigin.toLowerCase();
+  if (secFetchSite !== undefined) return secFetchSite !== 'same-origin' && secFetchSite !== 'none';
+  return false;
+}
 
 // Simple in-memory sign-in rate limiter: max failed attempts per IP per window.
 // Password and passkey failures share it.
@@ -49,6 +70,17 @@ function createLimiter() {
 export function createHttpServer(config, manager, { passkeys = new PasskeyStore() } = {}) {
   const app = express();
   app.set('trust proxy', 1); // behind Caddy
+  const sessionCookieName = config.web.secureCookies ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
+
+  // Before anything reads the body or the session: every /api route is called
+  // by the web page, never by a machine.
+  app.use('/api', (req, res, next) => {
+    const ownOrigin = `${req.protocol}://${req.get('host')}`;
+    if (crossSiteRequest(req.method, ownOrigin, req.get('origin'), req.get('sec-fetch-site'))) {
+      return res.status(403).json({ error: 'cross-site request refused' });
+    }
+    next();
+  });
   app.use(express.json());
 
   const limiter = createLimiter();
@@ -71,7 +103,7 @@ export function createHttpServer(config, manager, { passkeys = new PasskeyStore(
    */
   function whoIs(req) {
     const cookies = cookie.parse(req.headers.cookie || '');
-    const payload = readSession(cookies[SESSION_COOKIE], config.auth.sessionSecret);
+    const payload = readSession(cookies[sessionCookieName], config.auth.sessionSecret);
     if (!payload) return null;
     if (!payload.uid || payload.uid === 'password') {
       return passwordLoginActive() ? { uid: 'password', name: 'Admin (password)', admin: true, passkey: false } : null;
@@ -106,7 +138,7 @@ export function createHttpServer(config, manager, { passkeys = new PasskeyStore(
   function sessionCookie(res, token, maxAge) {
     res.setHeader(
       'Set-Cookie',
-      cookie.serialize(SESSION_COOKIE, token, {
+      cookie.serialize(sessionCookieName, token, {
         httpOnly: true,
         sameSite: 'lax',
         secure: config.web.secureCookies,
